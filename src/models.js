@@ -47,12 +47,49 @@ export function group(parent, p = [0, 0, 0]) {
   parent?.add(g);
   return g;
 }
+// A soft rounded-rectangle frame (glasses), drawn as a thin tube in the x/y plane.
+function roundRectFrame(g, color, p, w, h, r, tube) {
+  const sh = new T.Shape(), x = -w / 2, y = -h / 2;
+  sh.moveTo(x + r, y);
+  sh.lineTo(x + w - r, y);
+  sh.absarc(x + w - r, y + r, r, -Math.PI / 2, 0);
+  sh.lineTo(x + w, y + h - r);
+  sh.absarc(x + w - r, y + h - r, r, 0, Math.PI / 2);
+  sh.lineTo(x + r, y + h);
+  sh.absarc(x + r, y + h - r, r, Math.PI / 2, Math.PI);
+  sh.lineTo(x, y + r);
+  sh.absarc(x + r, y + r, r, Math.PI, Math.PI * 1.5);
+  const pts = sh.getSpacedPoints(48).slice(0, -1).map((v) => new T.Vector3(v.x, v.y, 0));
+  const curve = new T.CatmullRomCurve3(pts, true);
+  return mesh(g, new T.TubeGeometry(curve, 64, tube, 6, true), color, p);
+}
+// A strand of hair: a smooth tube along a curve that tapers toward the tip, with a rounded root and tip.
+function strand(g, color, points, r0, r1) {
+  const curve = new T.CatmullRomCurve3(points.map((q) => new T.Vector3(...q)));
+  const segs = 40, radial = 12, geo = new T.TubeGeometry(curve, segs, 1, radial, false);
+  const pos = geo.attributes.position, c = new T.Vector3(), v = new T.Vector3();
+  for (let i = 0; i <= segs; i++) {
+    const t = i / segs, r = r0 + (r1 - r0) * t;
+    curve.getPointAt(t, c);
+    for (let j = 0; j <= radial; j++) {
+      const k = i * (radial + 1) + j;
+      v.fromBufferAttribute(pos, k).sub(c).multiplyScalar(r).add(c);
+      pos.setXYZ(k, v.x, v.y, v.z);
+    }
+  }
+  geo.computeVertexNormals();
+  mesh(g, geo, color);
+  const a = curve.getPointAt(0), z = curve.getPointAt(1);
+  ball(g, color, [a.x, a.y, a.z], [r0, r0, r0]);
+  ball(g, color, [z.x, z.y, z.z], [r1, r1, r1]);
+}
 export function makeHiker() {
   const root = new T.Group(),
     body = group(root, [0, 1.23, 0]);
-  const green = "#355b43",
-    lime = "#8bab3b",
-    tan = "#c9b68b",
+  const green = "#5f8c6c",
+    lime = "#ece3c8",
+    tan = "#d6c6a2",
+    boot = "#3e4a3f",
     skin = "#f3c497",
     hair = "#322a25",
     dark = "#272c25",
@@ -61,9 +98,11 @@ export function makeHiker() {
   const legs = [];
   for (const side of [-1, 1]) {
     const leg = group(root, [side * 0.18, 1.17, 0]);
-    capsule(leg, tan, [0, -0.4, 0], [0.27, 0.5, 0.29]);
-    block(leg, "#b7a27a", [side * 0.13, -0.28, 0.035], [0.035, 0.19, 0.16]);
-    capsule(leg, green, [0, -0.88, 0.08], [0.28, 0.18, 0.42]);
+    // Straight-leg pants: an even width from hip to hem, not hugging the leg.
+    ball(leg, tan, [0, -0.06, 0], [0.165, 0.1, 0.165]);
+    cyl(leg, tan, [0, -0.42, 0], [0.165, 0.72, 0.165]);
+    cyl(leg, "#c9b78f", [0, -0.77, 0], [0.172, 0.05, 0.172]);
+    capsule(leg, boot, [0, -0.88, 0.08], [0.28, 0.18, 0.42]);
     block(leg, dark, [0, -1.02, 0.12], [0.31, 0.085, 0.5]);
     for (let k = 0; k < 3; k++)
       rod(
@@ -78,7 +117,7 @@ export function makeHiker() {
   capsule(body, green, [0, 0.24, 0], [0.7, 0.5, 0.46]);
   ball(body, lime, [-0.21, 0.48, 0.08], [0.22, 0.2, 0.21]);
   ball(body, lime, [0.21, 0.48, 0.08], [0.22, 0.2, 0.21]);
-  block(body, "#ada17a", [0, 0.19, 0.25], [0.27, 0.65, 0.035]);
+  block(body, "#4c7658", [0, 0.19, 0.25], [0.27, 0.65, 0.035]);
   rod(body, orange, [0.18, -0.08, 0.255], [0.19, 0.49, 0.25], 0.015);
   for (const side of [-1, 1]) {
     block(body, green, [side * 0.22, 0.04, 0.25], [0.16, 0.2, 0.035]);
@@ -115,26 +154,33 @@ export function makeHiker() {
   block(body, "#a7afaa", [0.11, -0.02, 0.48], [0.06, 0.035, 0.01]);
   const head = group(body, [0, 0.94, 0.015]);
   ball(head, skin, [0, 0, 0], [0.49, 0.53, 0.41]);
-  ball(head, hair, [0, 0.19, -0.09], [0.51, 0.46, 0.37]);
-  ball(head, hair, [-0.34, 0.15, 0.08], [0.18, 0.38, 0.25]);
-  let fringe = ball(head, hair, [-0.16, 0.34, 0.27], [0.36, 0.17, 0.2]);
-  fringe.rotation.z = 0.36;
-  ball(head, hair, [0.3, 0.28, 0.13], [0.17, 0.27, 0.23]);
-  // Warm face, round glasses, brows and a quiet smile.
+  // Hair pulled up into a high bun, with center-parted curtain bangs
+  // that sweep out along both cheeks and end at the corners of the jaw.
+  ball(head, hair, [0, 0.22, -0.09], [0.51, 0.43, 0.37]);
+  ball(head, hair, [0, 0.33, 0.05], [0.47, 0.25, 0.3]);
+  ball(head, hair, [0, 0.12, -0.19], [0.49, 0.38, 0.34]);
+  ball(head, hair, [0, -0.06, -0.13], [0.42, 0.22, 0.3]);
+  for (const side of [-1, 1]) {
+    ball(head, hair, [side * 0.37, 0.12, -0.04], [0.16, 0.3, 0.27]);
+    // Three layers stepping back from the face: the same from the front, fuller from the side,
+    // and all of them stop in front of the ear.
+    for (const [dz, dx, r] of [[0, 0, 0.09], [-0.07, -0.015, 0.085], [-0.13, -0.035, 0.075]])
+      strand(head, hair, [
+        [side * 0.03, 0.44, 0.24 + dz * 0.4],
+        [side * (0.2 + dx), 0.36, 0.31 + dz],
+        [side * (0.34 + dx), 0.17, 0.3 + dz],
+        [side * (0.41 + dx), -0.06, 0.24 + dz],
+        [side * (0.39 + dx), -0.27, 0.17 + dz * 0.6],
+      ], r, r * 0.55);
+  }
+  // Warm face, black rounded-square glasses, brows and a quiet smile.
   for (const side of [-1, 1]) {
     ball(head, skin, [side * 0.46, -0.03, 0.02], [0.1, 0.14, 0.09]);
     ball(head, "#dd997d", [side * 0.28, -0.18, 0.342], [0.11, 0.045, 0.012]);
     ball(head, "#fffaf0", [side * 0.19, 0.015, 0.364], [0.115, 0.14, 0.035]);
     ball(head, "#67422c", [side * 0.18, 0.005, 0.398], [0.057, 0.08, 0.015]);
     ball(head, "#fffdf1", [side * 0.165, 0.04, 0.414], [0.017, 0.022, 0.006]);
-    const lens = torus(
-      head,
-      "#744d32",
-      [side * 0.205, 0.01, 0.415],
-      0.165,
-      0.022,
-    );
-    lens.scale.set(1, 0.92, 1);
+    roundRectFrame(head, "#1d1d1f", [side * 0.205, 0.01, 0.415], 0.34, 0.28, 0.1, 0.024);
     rod(
       head,
       hair,
@@ -144,13 +190,13 @@ export function makeHiker() {
     );
     rod(
       head,
-      "#744d32",
-      [side * 0.36, 0.06, 0.39],
+      "#1d1d1f",
+      [side * 0.37, 0.07, 0.4],
       [side * 0.47, 0.08, 0.04],
-      0.016,
+      0.017,
     );
   }
-  rod(head, "#744d32", [-0.04, 0.035, 0.42], [0.04, 0.035, 0.42], 0.015);
+  rod(head, "#1d1d1f", [-0.04, 0.06, 0.42], [0.04, 0.06, 0.42], 0.017);
   ball(head, skin, [0, -0.09, 0.412], [0.055, 0.075, 0.06]);
   let smile = new T.CatmullRomCurve3([
     new T.Vector3(-0.105, -0.235, 0.365),
@@ -158,20 +204,24 @@ export function makeHiker() {
     new T.Vector3(0.1, -0.228, 0.365),
   ]);
   mesh(head, new T.TubeGeometry(smile, 12, 0.013, 5, false), "#b66b51");
-  const braids = [];
+  // High bun on the crown, wrapped with a twist, topped with a dusty teal bow.
+  const bun = group(head, [0, 0.5, -0.17]);
+  ball(bun, hair, [0, -0.07, 0.02], [0.2, 0.12, 0.2]);
+  ball(bun, hair, [0, 0.1, 0], [0.24, 0.21, 0.23]);
+  const twist = torus(bun, hair, [0, 0.03, 0], 0.2, 0.06);
+  twist.rotation.x = Math.PI / 2;
+  twist.scale.set(1, 1, 0.8);
+  const bow = group(bun, [0, 0.25, 0.08]);
+  bow.rotation.x = -0.35;
+  const teal = "#7fa39b";
   for (const side of [-1, 1]) {
-    const braid = group(head, [side * 0.43, -0.17, 0.1]);
-    for (let i = 0; i < 6; i++) {
-      ball(
-        braid,
-        hair,
-        [Math.sin(i * 2) * 0.045, -i * 0.135, 0.06 + i * 0.05],
-        [0.105 - i * 0.006, 0.11, 0.1 - i * 0.004],
-      );
-    }
-    ball(braid, orange, [0, -0.72, 0.32], [0.065, 0.035, 0.055]);
-    braids.push(braid);
+    const loop = ball(bow, teal, [side * 0.13, 0.02, 0], [0.13, 0.085, 0.045]);
+    loop.rotation.z = side * -0.35;
+    const tail = ball(bow, "#6f948c", [side * 0.07, -0.08, 0.01], [0.035, 0.09, 0.03]);
+    tail.rotation.z = side * 0.4;
   }
+  ball(bow, "#6f948c", [0, 0.01, 0.02], [0.05, 0.055, 0.05]);
+  const braids = [bun];
   root.userData = { body, head, legs, arms, braids };
   return root;
 }
@@ -184,7 +234,11 @@ export function animateHiker(root, time, speed, reduced = false) {
   arms[0].rotation.x = -Math.sin(phase) * 0.36 * walk;
   arms[1].rotation.x = Math.sin(phase) * 0.36 * walk;
   body.position.y = 1.23 + Math.abs(Math.sin(phase)) * 0.055 * walk;
-  braids.forEach((b, i) => (b.rotation.z = Math.sin(phase + i) * 0.07 * walk));
+  // The bun gives a small bounce with each step.
+  braids.forEach((b) => {
+    b.rotation.z = Math.sin(phase) * 0.05 * walk;
+    b.position.y = 0.5 + Math.abs(Math.sin(phase)) * 0.015 * walk;
+  });
 }
 export function pine(g, x, y, z, s = 1, c = "#3e8271") {
   const t = group(g, [x, y, z]);
